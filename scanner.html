@@ -291,6 +291,22 @@ details.info>div b{color:var(--color-text);font-weight:500}
 .azioni{display:flex;flex-direction:column;gap:2px}
 .azioni .btn+.btn{margin-top:6px}
 .setup .nota-giornata{font-size:12.5px;line-height:1.55;color:var(--n-500);text-wrap:pretty}
+.multi{border-top:1px solid var(--color-divider);padding-top:14px}
+.multi>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;min-height:48px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.multi>summary::-webkit-details-marker{display:none}
+.multi>summary span{flex:1;min-width:0}
+.multi>summary b{display:block;font-size:20px;font-weight:600}
+.multi>summary small{display:block;font-size:12px;color:var(--n-500)}
+.multi>summary .ic{font-size:20px;color:var(--n-400);transition:transform 200ms var(--ease-out)}
+.multi[open]>summary .ic{transform:rotate(90deg)}
+.multi>.campi{padding-top:8px}
+.multi .ind-cerca{position:relative;top:auto;padding:0}
+.multi-leghe{max-height:340px;overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--color-divider)}
+.multi-gr{display:flex;align-items:center;gap:10px;margin:14px 0 2px}
+.multi-gr b{flex:1;min-width:0;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.multi-gr span{font-size:12.5px;color:var(--n-500);flex:none}
+.multi-gr .btn{flex:none;min-height:36px;padding:0 10px;font-size:13px;color:var(--color-accent)}
+.multi-stato{font-size:13px;color:var(--n-400);line-height:1.5}
 .campo-arbitro .facolt{font-weight:400;color:var(--n-500)}
 .campo-arbitro .nota-campo{margin-top:6px;font-size:12.5px;line-height:1.5;color:var(--n-500);text-wrap:pretty}
 #arbitro-nota:empty{display:none}
@@ -961,7 +977,7 @@ body.in-analisi.bug-on .ab-back{width:44px;padding:0;justify-content:center}
     <span class="ab-tit" id="ab-tit"><b></b><small></small></span>
     <span class="ab-bug" id="ab-bug" aria-hidden="true"></span>
     <span class="ab-spazio"></span>
-    <span class="tag" id="build-ver">build 0905-b97</span>
+    <span class="tag" id="build-ver">build 0905-b98</span>
   </div>
 </header>
 
@@ -1006,6 +1022,17 @@ body.in-analisi.bug-on .ab-back{width:44px;padding:0;justify-content:center}
       </div>
       <p class="nota-giornata">La giornata: tutte le partite della lega del primo turno dalla data scelta, ognuna analizzata per intero, poi si passa dall'una all'altra coi bottoni. La prima volta scarica lo storico di tutte le squadre: qualche minuto.</p>
     </div>
+    <details class="multi" id="multi-passo">
+      <summary><span><b>Pi&ugrave; leghe insieme</b><small id="multi-sotto">La giornata di pi&ugrave; campionati: scegli le partite, un prompt solo.</small></span><svg class="ic" aria-hidden="true"><use href="#i-caret-right"/></svg></summary>
+      <div class="campi">
+        <div><label for="multi-data">Dal giorno</label><input type="date" id="multi-data"></div>
+        <div class="ind-cerca"><svg class="ic" aria-hidden="true"><use href="#i-magnifying-glass"/></svg><input type="search" id="multi-cerca" placeholder="Cerca una lega o un paese" aria-label="Cerca una lega" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"><button type="button" class="btn btn-ghost btn-icon" id="multi-pulisci" aria-label="Cancella la ricerca" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+        <div class="multi-leghe" id="multi-leghe"></div>
+        <button class="btn btn-full" id="btn-multi" onclick="multiTrova()">Trova le partite delle leghe scelte</button>
+        <div class="multi-stato" id="multi-stato"></div>
+        <div id="multi-partite"></div>
+      </div>
+    </details>
   </section>
 
   <div id="dashboard-area" style="display:none">
@@ -1619,6 +1646,7 @@ async function loadLegheJson() {
             countries.forEach(c => cSel.add(new Option(c, c)));
         }
     }
+    renderMultiLeghe();
 }
 
 loadLegheJson();
@@ -1758,7 +1786,11 @@ async function analizzaGiornata() {
   let lista = [];
   try { lista = await listaGiornata(lId, da); } finally { btn.disabled = false; btn.innerHTML = 'Analizza tutta la giornata'; }
   if (!lista.length) return alert(`Nessuna partita di questa lega fra il ${da} e le quattro settimane dopo.`);
-  const chiave = lId + '|' + lista.map(m => m.id).join(',');
+  return _avviaGiornata(lId + '|' + lista.map(m => m.id).join(','), lId, da, lista.map(m => ({ id: m.id, hId: m.home_team.id, aId: m.away_team.id,
+    hName: m.home_team.name, aName: m.away_team.name, giorno: _giornoDi(m), ora: _oraDi(m), stato: 'attesa' })));
+}
+
+async function _avviaGiornata(chiave, lId, da, items, multi) {
   const dash = document.getElementById('dashboard-area');
   document.getElementById('setup-card').style.display = 'none'; dash.style.display = 'block';
   if (GIORNATA && GIORNATA.chiave === chiave) {
@@ -1767,9 +1799,7 @@ async function analizzaGiornata() {
     if (i < 0) dash.classList.add('g-attesa');
     return _giornataCorri();
   }
-  GIORNATA = { chiave, lId, da, vista: -1, corre: false, stop: null, promessa: null, ordine: 'orario',
-    lista: lista.map(m => ({ id: m.id, hId: m.home_team.id, aId: m.away_team.id, hName: m.home_team.name, aName: m.away_team.name,
-                             giorno: _giornoDi(m), ora: _oraDi(m), stato: 'attesa' })) };
+  GIORNATA = { chiave, lId, da, multi: !!multi, vista: -1, corre: false, stop: null, promessa: null, ordine: 'orario', lista: items };
   dash.classList.add('g-attesa');
   return _giornataCorri();
 }
@@ -1811,6 +1841,7 @@ async function _giroGiornata(i) {
   const G = GIORNATA, x = G.lista[i];
   if (window.__QUOTE_AUTO) { try { await window.__QUOTE_AUTO; } catch (e) {} }
   _quoteSalva(G.vista);
+  if (x.lId && !_contestoLega(x.lId, x.season)) { x.stato = 'errore'; x.motivo = 'database della lega non disponibile'; return false; }
   const sH = document.getElementById('sel-home'), sA = document.getElementById('sel-away');
   sH.value = x.hId; sA.value = x.aId;
   if (sH.value !== String(x.hId) || sA.value !== String(x.aId)) {
@@ -1927,12 +1958,14 @@ function _rigaGiornata(x, i, on, blocca) {
     det = `<span class="g-bar">${P.map(v => `<i style="flex:${v.toFixed(3)} 1 0"></i>`).join('')}</span>`
       + `<span class="g-1x2">${[0, 1, 2].map(j => `${nomi[j]} <b${j === k ? ' class="g-max"' : ''}>${pc(P[j])}</b>`).join(' &middot; ')}`
       + `${x.quote ? '<i class="qd" title="con le quote"></i>' : ''}</span>`
+      + (x.lega ? `<span class="g-chip">${e(x.lega)}</span>` : '')
       + (S.liv !== 'basso' ? `<span class="g-chip s-${S.liv}">sorpresa ${S.liv === 'alto' ? 'ALTA' : 'media'}</span>` : '')
       + (T ? `<span class="g-chip ${T.verdetto === 'MARGINALE' ? 'v-marg' : 'v-ok'}">${e(T.nome)} ${T.verdetto}</span>`
            : '<span>niente con verdetto</span>');
   } else if (x.stato === 'corre') det = '<span>analisi in corso&hellip;</span>';
   else if (x.stato === 'errore') det = `<span style="color:var(--c-warn)">non analizzata: ${e(x.motivo || '')}</span>`;
   else det = '<span>in attesa</span>';
+  if (x.lega && x.stato !== 'fatta') det = `<span class="g-chip">${e(x.lega)}</span>` + det;
   const click = x.stato === 'fatta' && !blocca && !on;
   return `<button type="button" class="g-row${on ? ' on' : ''}" data-g="${i}" data-in${click ? ` onclick="giornataVai(${i})"` : ' disabled'}>`
     + `<span class="g-ora">${_oraG(x, !!GIORNATA && GIORNATA.ordine === 'orario')}</span><span class="g-sq">${e(x.hName)} - ${e(x.aName)}</span>${pk}`
@@ -2027,7 +2060,8 @@ function renderGiornata() {
     return `<div class="g-slide"><b>${nome(x)}</b><span class="g-mb">${P.map((v, i) => `<i data-fill data-d="${140 + 100 * i}" style="flex:${v.toFixed(3)} 1 0"></i>`).join('')}</span>`
       + `<small>pick <b style="color:${_colPick[j]}">${['1', 'X', '2'][j]} &middot; ${(100 * P[j]).toFixed(0)}%</b>${x.quote ? ' con le quote' : ''}</small></div>`;
   };
-  let h = `<div class="g-testa" data-in><b>La <em>giornata</em></b><small>${n} partite, ${e(giorni[0])}${giorni.length > 1 ? ' - ' + e(giorni[giorni.length - 1]) : ''}</small></div>`
+  const nLeghe = new Set(L.map(x => x.lId)).size;
+  let h = `<div class="g-testa" data-in><b>La <em>giornata</em></b><small>${n} partite${G.multi ? ` di ${nLeghe} ${nLeghe === 1 ? 'lega' : 'leghe'}` : ''}, ${e(giorni[0])}${giorni.length > 1 ? ' - ' + e(giorni[giorni.length - 1]) : ''}</small></div>`
     + `<div class="g-card" data-in><div class="g-top"><button class="btn btn-ghost btn-icon" aria-label="Partita precedente" ${prev == null || blocca ? 'disabled' : `onclick="giornataVai(${prev})"`}>${ic('caret-left')}</button>`
     + `<div class="g-slitta">${slide(cur)}</div>`
     + `<button class="btn btn-ghost btn-icon" aria-label="Partita successiva" ${next == null || blocca ? 'disabled' : `onclick="giornataVai(${next})"`}>${ic('caret-right')}</button></div>`
@@ -2054,7 +2088,9 @@ function renderGiornata() {
     + "Ogni partita &egrave; analizzata per intero, come se l'avessi scelta a mano: verdetto, tabellone, formazioni, prompt. "
     + "Le quote automatiche arrivano per ognuna; quelle scritte a mano restano legate alla loro partita. Nell'elenco la barra, l'1X2, il pick e la "
     + "proposta in cima sono quelli con le quote quando ci sono (il punto arancione), altrimenti del maestro. La giornata &egrave; il primo turno della lega dalla data scelta: "
-    + "dalla prima partita, in ordine di orario, finch&eacute; una squadra non gioca di nuovo, entro sette giorni.</div></details>";
+    + "dalla prima partita, in ordine di orario, finch&eacute; una squadra non gioca di nuovo, entro sette giorni."
+    + (G.multi ? " Con pi&ugrave; leghe sono le partite che hai scelto, ognuna analizzata col database della sua lega, come se l'avessi caricata da sola." : '')
+    + "</div></details>";
   const verso = G.__ultima != null && G.__ultima !== G.vista && k >= 0 ? (k > ok.indexOf(G.__ultima) ? 1 : -1) : 0;
   G.__ultima = G.vista;
   bar.innerHTML = h;
@@ -2069,8 +2105,13 @@ function promptGiornata() {
   const G = GIORNATA; if (!G) return '';
   const fatte = G.lista.filter(x => x.stato === 'fatta' && x.prompt && x.prompt.dati);
   if (!fatte.length) return '';
-  const MA = window.MAESTRO !== 'no', lId = G.lId, N = _notePrompt(MA, lId), QN = _noteQuote(MA), n = fatte.length;
-  const lega = (LEAGUES_CATALOG.find(l => l.id === lId) || {}).name || 'lega';
+  const ids = G.multi ? [...new Set(fatte.map(x => x.lId))] : [G.lId], lId = ids[0];
+  const MA = window.MAESTRO !== 'no', N = _notePrompt(MA, lId), QN = _noteQuote(MA), n = fatte.length;
+  const nomeL = l => { const c = LEAGUES_CATALOG.find(x => x.id === l) || {}; return (c.name || 'lega') + (G.multi && c.country_code ? ' ' + c.country_code : ''); };
+  const lega = G.multi ? (ids.length === 1 ? nomeL(lId) : `piu' leghe (${ids.map(nomeL).join(', ')})`) : nomeL(lId);
+  const fuori = ids.filter(l => !PICK_RESA.leghe.includes(l));
+  const fuoriTxt = !fuori.length ? '' : G.multi ? fuori.map(l => '\n' + _notePrompt(MA, l).fuori.replace(/Questa lega( \([^)]*\))?/, nomeL(l))).join('') : '\n' + N.fuori;
+  const fuoriRis = !fuori.length ? '' : '\n- ' + (G.multi ? `Leghe fuori dai cinque campionati (${fuori.map(nomeL).join(', ')}): le rese del tabellone sono misurate sui cinque campionati, non li'.` : N.fuoriRischio);
   const B = fatte.map(x => { const Q = x.prompt.parti || {};
     return { x, sez: Q.sezG || '', tab: Q.tab || '(tabellone non disponibile)', sor: Q.sorG || '', ind: testoIndisp(x.prompt.indisp, true) }; });
   const q1 = B.some(b => /CON LE QUOTE DEL MERCATO/.test(b.sez)), qou = B.some(b => /GOL CON LE QUOTE/.test(b.sez));
@@ -2098,7 +2139,7 @@ dice la riga "Ambito" di ogni partita. Sono due campioni diversi: non mescolarli
 - Da dove viene, su 1 contro 2. ${rientra(N.origine).replace('\n', ' ')}${MA ? ` ${N.maestroPesa} Quando Elo e modello distano 10 punti o piu', la partita lo dice. ${N.disaccordo}` : " Quando Elo e modello distano 10 punti o piu', la partita lo dice: col peso che ha, decide l'Elo."}
 ${N.ruoloGen}
 - La confidence del pick ${N.conf}.${MA ? `\n- Con un pick al 65% o piu' il maestro e' un po' prudente: ${N.prudente}.` : ''}
-${N.soglie}${PICK_RESA.leghe.includes(lId) ? '' : '\n' + N.fuori}
+${N.soglie}${fuoriTxt}
 
 2. TABELLONE: cosa e' giocabile. ${N.tab}
 
@@ -2107,7 +2148,7 @@ ${N.eloImpara}
 ${MA ? N.eloMaestro : N.eloTilt}
 
 4. RISCHI GIA' CALCOLATI
-- Rischio sorpresa: le frequenze di ogni partita sono contate sul backtest. ${SORPRESA_NOTE.motore}${MA ? ' ' + SORPRESA_NOTE.alto : ''}${q1 ? ' ' + SORPRESA_NOTE.quote : ''}${PICK_RESA.leghe.includes(lId) ? '' : '\n- ' + N.fuoriRischio}${B.some(b => b.ind) ? "\n- Indisponibili segnati dall'utente, dove ci sono. " + INDISP_NOTA : ''}
+- Rischio sorpresa: le frequenze di ogni partita sono contate sul backtest. ${SORPRESA_NOTE.motore}${MA ? ' ' + SORPRESA_NOTE.alto : ''}${q1 ? ' ' + SORPRESA_NOTE.quote : ''}${fuoriRis}${B.some(b => b.ind) ? "\n- Indisponibili segnati dall'utente, dove ci sono. " + INDISP_NOTA : ''}
 
 5. STATISTICHE AVANZATE PREVISTE [RUOLO]
 ${N.stat1}
@@ -2122,12 +2163,12 @@ ${window.NUMERI_CORREZIONI !== 'no' ? '- NPxG contro xGOT ' + N.xgot + '.\n' : '
 8. GOL, TEMPI DEI GOL E MERCATI SUI NUMERI
 ${rientra(N.golNota)}
 - Almeno un gol nel primo tempo ed entro il 30': ${N.tempi}${window.NUMERI_CORREZIONI !== 'no' ? "\n- Gol nei primi e negli ultimi 15': " + N.fasce.replace(/^\(|\)$/g, '') + '.' : ''}
-${rientra(N.numeri)}${ARBITRO_REG.b[lId] != null && window.ARBITRO !== 'no' ? '\n- ' + N.arbitro : ''}
+${rientra(N.numeri)}${ids.some(l => ARBITRO_REG.b[l] != null) && window.ARBITRO !== 'no' ? '\n- ' + N.arbitro : ''}
 - Chi fa piu' corner: ${N.corner[0].toLowerCase() + N.corner.slice(1)}.
 
 9. STANCHEZZA: solo contesto, ${N.stanc}.${quote}
 
-${B.map((b, k) => `=== PARTITA ${k + 1} DI ${n}: ${b.x.hName} vs ${b.x.aName} (${_quandoG(b.x)}) ===\n`
+${B.map((b, k) => `=== PARTITA ${k + 1} DI ${n}: ${b.x.hName} vs ${b.x.aName} (${G.multi ? nomeL(b.x.lId) + ', ' : ''}${_quandoG(b.x)}) ===\n`
     + b.x.prompt.dati.replace('@@QUOTE@@', () => b.sez).replace('@@TABELLONE@@', () => b.tab).replace('@@SORPRESA@@', () => b.sor).replace('@@INDISP@@', () => b.ind)).join('\n\n')}
 ${altre.length ? `\nNON ANALIZZATE (senza dati: dillo, non parlarne oltre): ${altre.map(x => `${x.hName} vs ${x.aName}${x.motivo ? ' (' + x.motivo + ')' : ''}`).join('; ')}\n` : ''}
 ISTRUZIONI
@@ -2149,7 +2190,7 @@ Per chi deve decidere cosa giocare, prima di tutto il resto.
   Over/Under e Goal le probabilita' con le quote.
 
 ## PARTITA PER PARTITA
-Una sezione per partita, nell'ordine del prompt, col titolo "### Casa - Trasferta" e quattro parti brevi:
+Una sezione per partita, nell'ordine del prompt, col titolo "### Casa - Trasferta${G.multi ? ' (lega)' : ''}" e quattro parti brevi:
 - In sintesi: le proposte FORTE o GIOCABILE con la resa del loro tipo (o "Niente di giocabile"), il pick
   1X2 e dove sta nella selezione, il rischio principale col livello del rischio sorpresa.
 - La partita: uno o due paragrafi. Da dove viene il verdetto (Elo, modello${MA ? ' e maestro' : ''}: sezioni 1 e 3), come si
@@ -2634,6 +2675,158 @@ function mostraRoster(lId) {
   return teams.length;
 }
 
+// La giornata di piu' leghe (b98): ogni partita si analizza col database della sua lega, come se l'avessi caricata da sola
+const DB_LEGHE = {};
+const MULTI = { leghe: [], cerca: '', trovate: null, corre: false };
+try { const v = JSON.parse(localStorage.getItem('scanner_multileghe') || '[]'); if (Array.isArray(v)) MULTI.leghe = v.filter(x => typeof x === 'string'); } catch (e) {}
+function stagioneDi(lId, giorno) {
+  const L = LEAGUES_CATALOG.find(l => l.id === lId); if (!L || !L.seasons || !L.seasons.length) return null;
+  const inizio = x => x.includes('/') ? x.split('/')[0] + '-07-01' : x + '-01-01';
+  const ok = L.seasons.filter(x => inizio(x) <= giorno).sort((a, b) => inizio(a).localeCompare(inizio(b)));
+  return ok.length ? ok[ok.length - 1] : L.seasons[0];
+}
+async function _dbLega(lId, season) {
+  const k = lId + '|' + season;
+  if (DB_LEGHE[k]) return DB_LEGHE[k];
+  const c = leggiDbLega(lId, season);
+  const m = c ? c.m : await _scaricaStagioni(lId, season, () => {});
+  if (!m.length) return null;
+  if (!c) salvaDbLega(lId, season, m);
+  return (DB_LEGHE[k] = m);
+}
+function _contestoLega(lId, season) {
+  const L = LEAGUES_CATALOG.find(l => l.id === lId), db = DB_LEGHE[lId + '|' + season];
+  const c = document.getElementById('sel-country'), l = document.getElementById('sel-league'), st = document.getElementById('sel-season');
+  if (!L || !db || !c || !l || !st) return false;
+  if (c.value !== L.country_code) { c.value = L.country_code; updateLeagues(); }
+  if (l.value !== lId) { l.value = lId; updateSeasons(); }
+  st.value = season;
+  globalLeagueMatchesCache = db;
+  mostraRoster(lId);
+  return l.value === lId && st.value === season;
+}
+function _salvaMulti() { try { localStorage.setItem('scanner_multileghe', JSON.stringify(MULTI.leghe)); } catch (e) {} }
+function renderMultiLeghe() {
+  if (typeof document === 'undefined') return;
+  const box = document.querySelector('#multi-leghe'), sotto = document.querySelector('#multi-sotto');
+  if (!(box instanceof Element)) return;
+  const e = _escHtml, sel = new Set(MULTI.leghe), q = _nomeCerca(MULTI.cerca).split(/\s+/).filter(Boolean);
+  const nome = l => l.name + ' ' + l.country_code;
+  const riga = l => `<label class="ind-riga"><input type="checkbox" data-lega="${e(l.id)}"${sel.has(l.id) ? ' checked' : ''}>`
+    + `<span class="ind-n"><span>${e(l.name)}</span></span><small>${e(l.country_code)}`
+    + `${PICK_RESA.leghe.includes(l.id) ? ' &middot; misurata' : PICK_RESA.fuori[l.id] ? ' &middot; misurata a parte' : ''}</small></label>`;
+  const scelte = MULTI.leghe.map(id => LEAGUES_CATALOG.find(l => l.id === id)).filter(Boolean);
+  const altre = LEAGUES_CATALOG.filter(l => !sel.has(l.id) && q.every(w => _nomeCerca(nome(l)).includes(w)))
+    .sort((a, b) => a.country_code.localeCompare(b.country_code) || a.name.localeCompare(b.name));
+  box.innerHTML = (scelte.length ? `<div class="ind-gr">Scelte (${scelte.length})</div>` + scelte.map(riga).join('') : '')
+    + `<div class="ind-gr">${q.length ? 'Trovate' : 'Tutte le leghe'}</div>`
+    + (altre.length ? altre.map(riga).join('') : '<div class="ind-vuoto">Nessuna lega con queste lettere.</div>');
+  if (sotto instanceof Element) sotto.textContent = scelte.length
+    ? scelte.length + (scelte.length === 1 ? ' lega scelta: ' : ' leghe scelte: ') + scelte.map(l => l.name).join(', ')
+    : "La giornata di piu' campionati: scegli le partite, un prompt solo.";
+}
+function renderMultiPartite() {
+  if (typeof document === 'undefined') return;
+  const box = document.querySelector('#multi-partite'); if (!(box instanceof Element)) return;
+  const T = MULTI.trovate; if (!T) { box.innerHTML = ''; return; }
+  const e = _escHtml, scelte = T.reduce((a, g) => a + (g.partite || []).filter(x => x.scelta).length, 0);
+  box.innerHTML = T.map((g, gi) => {
+    if (!g.partite) return `<div class="multi-gr"><b>${e(g.lega)}</b></div><div class="ind-vuoto">${e(g.errore)}</div>`;
+    const tutte = g.partite.every(x => x.scelta);
+    return `<div class="multi-gr"><b>${e(g.lega)}</b><span>${e(g.stagione)} &middot; ${g.partite.length} partite</span>`
+      + `<button type="button" class="btn btn-ghost" data-tutte="${gi}">${tutte ? 'nessuna' : 'tutte'}</button></div>`
+      + g.partite.map((x, k) => `<label class="ind-riga"><input type="checkbox" data-pk="${gi}:${k}"${x.scelta ? ' checked' : ''}>`
+        + `<span class="ind-n"><span>${e(x.hName)} - ${e(x.aName)}</span></span><small>${e(_quandoG(x))}</small></label>`).join('');
+  }).join('')
+    + `<button class="btn btn-primary btn-full btn-grande" id="btn-multi-via" style="margin-top:14px" onclick="multiAnalizza()"${scelte ? '' : ' disabled'}>`
+    + (scelte ? `Analizza ${scelte === 1 ? 'la partita scelta' : 'le ' + scelte + ' partite scelte'}` : 'Scegli le partite da analizzare') + '</button>'
+    + `<p class="nota-giornata" style="margin-top:8px">Ognuna si analizza per intero; la prima volta scarica lo storico delle squadre, circa 120 chiamate a partita. Alla fine &egrave; una giornata come le altre: si passa dall'una all'altra coi bottoni, e &laquo;Copia il prompt della giornata&raquo; mette insieme quelle analizzate.</p>`;
+}
+async function multiTrova() {
+  if (MULTI.corre) return;
+  if (!MULTI.leghe.length) return alert('Scegli almeno una lega.');
+  const dIn = document.getElementById('multi-data'), st = document.querySelector('#multi-stato'), btn = document.getElementById('btn-multi');
+  if (!dIn.value) dIn.value = new Date().toISOString().slice(0, 10);
+  const da = dIn.value, out = [], dice = t => { if (st instanceof Element) st.textContent = t; };
+  MULTI.corre = true; btn.disabled = true; MULTI.trovate = null; renderMultiPartite();
+  try {
+    for (const [i, lId] of MULTI.leghe.entries()) {
+      const L = LEAGUES_CATALOG.find(l => l.id === lId); if (!L) continue;
+      const season = stagioneDi(lId, da), lega = L.name + ' ' + L.country_code;
+      dice(`${i + 1} di ${MULTI.leghe.length}: ${lega}, database e partite...`);
+      const db = season ? await _dbLega(lId, season) : null;
+      if (!db) { out.push({ lId, lega, errore: 'database non disponibile' }); continue; }
+      const prima = globalLeagueMatchesCache; let lista = [];
+      globalLeagueMatchesCache = db;
+      try { lista = await listaGiornata(lId, da); } finally { globalLeagueMatchesCache = prima; }
+      out.push(!lista.length ? { lId, lega, errore: `nessuna partita fra il ${da} e le quattro settimane dopo` }
+        : { lId, lega, stagione: season, partite: lista.map(m => ({ id: m.id, hId: m.home_team.id, aId: m.away_team.id, hName: m.home_team.name,
+            aName: m.away_team.name, giorno: _giornoDi(m), ora: _oraDi(m), lId, season, lega: L.name, scelta: false })) });
+    }
+    const n = out.reduce((a, g) => a + (g.partite ? g.partite.length : 0), 0);
+    dice(n ? `${n} partite trovate: tocca quelle da analizzare.` : 'Nessuna partita trovata.');
+  } finally { MULTI.corre = false; btn.disabled = false; }
+  MULTI.trovate = out; renderMultiPartite();
+}
+async function multiAnalizza() {
+  const T = MULTI.trovate || [], scelte = T.flatMap(g => (g.partite || []).filter(x => x.scelta))
+    .sort((a, b) => (Date.parse(a.ora) || 0) - (Date.parse(b.ora) || 0) || a.ora.localeCompare(b.ora));
+  if (!scelte.length) return alert('Scegli almeno una partita.');
+  if (GIORNATA && GIORNATA.promessa) await GIORNATA.promessa;
+  const da = (document.getElementById('multi-data') || {}).value || scelte[0].giorno;
+  return _avviaGiornata('multi|' + scelte.map(x => x.id).join(','), scelte[0].lId, da,
+    scelte.map(x => ({ id: x.id, hId: x.hId, aId: x.aId, hName: x.hName, aName: x.aName, giorno: x.giorno, ora: x.ora, stato: 'attesa', lId: x.lId, season: x.season, lega: x.lega })), true);
+}
+(function () {
+  if (typeof document === 'undefined') return;
+  const avvia = () => {
+    const box = document.querySelector('#multi-passo'); if (!(box instanceof Element) || box.dataset.pronto) return;
+    box.dataset.pronto = '1';
+    const d = document.querySelector('#multi-data'); if (d instanceof HTMLInputElement && !d.value) d.value = new Date().toISOString().slice(0, 10);
+    const q = document.querySelector('#multi-cerca'), x = document.querySelector('#multi-pulisci');
+    box.addEventListener('input', ev => { if (ev.target !== q) return; MULTI.cerca = q.value; if (x instanceof Element) x.hidden = !q.value; renderMultiLeghe(); });
+    box.addEventListener('keydown', ev => { if (ev.target === q && ev.key === 'Enter') q.blur(); });
+    box.addEventListener('click', ev => {
+      if (x instanceof Element && ev.target.closest('#multi-pulisci')) { q.value = ''; MULTI.cerca = ''; x.hidden = true; renderMultiLeghe(); q.focus(); return; }
+      const b = ev.target.closest('[data-tutte]'); if (!b || !MULTI.trovate) return;
+      const g = MULTI.trovate[+b.dataset.tutte], v = !g.partite.every(p => p.scelta);
+      g.partite.forEach(p => { p.scelta = v; }); renderMultiPartite();
+    });
+    box.addEventListener('change', ev => {
+      const cb = ev.target; if (!(cb instanceof HTMLInputElement)) return;
+      if (cb.dataset.lega) { const id = cb.dataset.lega; MULTI.leghe = MULTI.leghe.filter(l => l !== id).concat(cb.checked ? [id] : []); _salvaMulti(); renderMultiLeghe(); }
+      else if (cb.dataset.pk && MULTI.trovate) { const [gi, k] = cb.dataset.pk.split(':').map(Number); MULTI.trovate[gi].partite[k].scelta = cb.checked; renderMultiPartite(); }
+    });
+    renderMultiLeghe();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', avvia); else avvia();
+})();
+
+async function _scaricaStagioni(lId, season, log) {
+    let s1, s2, s3;
+    if (season.includes('/')) { const p = season.split('/'); s1 = season; s2 = `${parseInt(p[0])-1}/${parseInt(p[1])-1}`; s3 = `${parseInt(p[0])-2}/${parseInt(p[1])-2}`; }
+    else { s1 = season; s2 = `${parseInt(season)-1}`; s3 = `${parseInt(season)-2}`; }
+
+  const leaguesToFetch = [lId];
+  let allMatches = [];
+    for(let lid of leaguesToFetch) {
+        for(let s of [s1, s2, s3]) {
+            log(`   → Scarico stagione ${s}...`);
+            let json = await apiCall(`/leagues/${lid}/matches?season=${encodeURIComponent(s)}`, true);
+            if (!json || (!json.data && !json.matches)) json = await apiCall(`/leagues/${lid}/matches?season=${encodeURIComponent(s.split('/')[0])}`, true);
+            if(json) {
+              const m = json.data?.matches || json.matches || [];
+              m.forEach(match => { match.league_id = lid; match._season = s; });
+              allMatches = allMatches.concat(m);
+              log(`      ${m.length} partite`);
+            } else {
+              log(`      stagione non disponibile`);
+            }
+        }
+    }
+  return allMatches;
+}
+
 async function caricaSquadreLega() {
   try {
     const cCode = document.getElementById('sel-country').value; const lId = document.getElementById('sel-league').value; const season = document.getElementById('sel-season').value;
@@ -2654,28 +2847,7 @@ async function caricaSquadreLega() {
     }
     document.getElementById('console-loader').innerHTML = ''; logConsole(`⏳ Costruzione Database Storico per la Lega...`); document.getElementById("btn-carica").disabled = true;
 
-    let s1, s2, s3;
-    if (season.includes('/')) { const p = season.split('/'); s1 = season; s2 = `${parseInt(p[0])-1}/${parseInt(p[1])-1}`; s3 = `${parseInt(p[0])-2}/${parseInt(p[1])-2}`; }
-    else { s1 = season; s2 = `${parseInt(season)-1}`; s3 = `${parseInt(season)-2}`; }
-
-    const leaguesToFetch = [lId];
-
-    let allMatches = [];
-    for(let lid of leaguesToFetch) {
-        for(let s of [s1, s2, s3]) {
-            logConsole(`   → Scarico stagione ${s}...`);
-            let json = await apiCall(`/leagues/${lid}/matches?season=${encodeURIComponent(s)}`, true);
-            if (!json || (!json.data && !json.matches)) json = await apiCall(`/leagues/${lid}/matches?season=${encodeURIComponent(s.split('/')[0])}`, true);
-            if(json) {
-              const m = json.data?.matches || json.matches || [];
-              m.forEach(match => { match.league_id = lid; match._season = s; });
-              allMatches = allMatches.concat(m);
-              logConsole(`      ${m.length} partite`);
-            } else {
-              logConsole(`      stagione non disponibile`);
-            }
-        }
-    }
+    let allMatches = await _scaricaStagioni(lId, season, logConsole);
     if(allMatches.length === 0) { document.getElementById("btn-carica").disabled = false; return alert("Nessun match trovato."); }
     globalLeagueMatchesCache = allMatches;
     salvaDbLega(lId, season, allMatches);
@@ -4696,7 +4868,7 @@ function _tabTesto(V) {
     + (sotto.length ? '\n- Sotto la base di lega di 5 punti o piu\' (qui questi esiti sono meno probabili del solito; non sono proposte): ' + lista(sotto) : '');
 }
 
-window.__SCANNER_BUILD = '0905-b97';
+window.__SCANNER_BUILD = '0905-b98';
 
 const STAT_SHRINK_DEFAULT = 0.50;
 

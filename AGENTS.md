@@ -57,7 +57,7 @@ vedi *Le quote automatiche*); se non ci sono, le scrive l'utente. Per misurarle 
   della misura che giustifica il cambiamento quando c'è. Il «N commit behind» di GitHub
   conta i merge commit delle PR: se `git rev-list --left-right --count origin/main...<branch>`
   dà `N 0`, il branch non ha niente che `main` non abbia.
-- **Build corrente: `0905-b97`.** `window.__SCANNER_BUILD` (Scanner), `_bComp`
+- **Build corrente: `0905-b98`.** `window.__SCANNER_BUILD` (Scanner), `_bComp`
   (Comparatore) e i due badge `#build-ver` si alzano **insieme, a ogni modifica del
   motore**; se divergono il Comparatore mostra un avviso arancione. Il badge è l'unico modo
   per sapere cosa il browser sta mostrando: non c'è nessuna difesa contro la cache.
@@ -357,11 +357,12 @@ Il CSV esporta già i pezzi da cui si ricompone ogni valore: basta un export rec
   `κ = 0.03` valeva −2.02‰ sull'handicap nell'esplorazione (`z = −5.31`, 11 leghe su 11). Sulle partite del test
   vale −0.74‰ (`z = −1.59`, 3 blocchi su 4). Il difetto resta. Vedi *L'handicap della matrice allineata: la
   regola*.
-- [ ] **La matrice con le quote e il pareggio: il test.** Con le quote la matrice allineata ha il pareggio 2.9 punti sotto
-  quello a schermo (22.8% contro 25.7%, usciti 25.7%), e la differenza reti troppo larga. Il candidato KR stringe la
-  differenza reti (`κ` 0.02) e poi riscala la matrice sui quattro numeri con le quote: nell'esplorazione −6.00‰ sul
-  risultato esatto (`z = −5.62`, 10 leghe su 11). Regola registrata l'11 novembre 2026; il test è sui soli file di
-  football-data, circa 29.000 partite. Vedi *La matrice con le quote e il pareggio: la regola*.
+- [ ] **La matrice con le quote e il pareggio: test passato, da mettere nello Scanner.** Con le quote la matrice allineata ha
+  il pareggio 2.9 punti sotto quello a schermo, e la differenza reti troppo larga. Il candidato KR (`κ` 0.02, poi la matrice
+  riscalata sui quattro numeri con le quote) ha passato il test registrato: −2.85‰ sul risultato esatto (`z = −4.96`, fra leghe
+  −2.49, 12 leghe su 18). Il codice era pronto ma è andato perso col container della sessione, prima del commit: va rifatto,
+  con le rese dei gol di `EDGE_BANDS_QUOTE` rimisurate (`quote-coerenza.py` va riscritto con `--rese`). Vedi *La matrice con
+  le quote e il pareggio: la regola*, «Esito».
 - [ ] **Il verdetto e la matrice dei gol non descrivono la stessa partita.** Trovato nel controllo delle formule del `b97`,
   su casi tipo: nessuna partita vera guardata. Due candidati, tutti e due senza parametri.
   - *Il pareggio col rating dalle quote passate.* Dal `b96` lo Scanner corregge `log(p1/p2)` del maestro col rating e tiene
@@ -722,7 +723,16 @@ finora lo vedrebbe.
   con meno di 30 partite in archivio.
 - Il comportamento quando `/advanced` c'è solo su parte delle partite di una squadra.
 
-## Stato attuale (`b97`)
+## Stato attuale (`b98`)
+
+**La giornata di più leghe** (`b98`). Chiesto dall'utente, che gioca con gli amici su schedine di partite di campionati diversi:
+«caricare tutta la giornata di 5 campionati diversi, 6 campionati diversi, e poi selezionare le partite di cui fare l'analisi
+in un prompt unico». Nel setup, sotto la partita, «Più leghe insieme»: si scelgono le leghe (con la ricerca, e restano
+ricordate nel browser), «Trova le partite» carica il database di ognuna e il suo primo turno dalla data, si toccano le
+partite, «Analizza le N scelte». Diventa una giornata come le altre, e «Copia il prompt della giornata» fa un testo solo.
+Nessun numero cambia: ogni partita si analizza col database della sua lega, identica all'analisi singola. Vedi *La
+giornata*, «Più leghe insieme».
+
 
 **Il controllo delle formule** (`b97`). Chiesto dall'utente: «controlla la rigorosità matematica delle formule», poi «sistema
 tutto il sistemabile». Ogni formula di `scanner.html` è stata riletta contro la sua definizione, coi conti rifatti a parte
@@ -2266,6 +2276,35 @@ Verificato:
   che il bottone si veda. Controllo di potenza: senza la versione corta delle quote fallisce;
 - *a 390px* il bottone sta nel riquadro della giornata e nella scheda Prompt, senza uscire di lato.
 
+**Più leghe insieme (`b98`).** Chiesto dall'utente il 19 dicembre 2026, con la schedina del gioco con gli amici (dieci
+partite di Serie A e Premier, sabato e domenica). Nel setup, in fondo, la sezione chiusa «Più leghe insieme» (`#multi-passo`):
+- *le leghe*: tutte quelle del catalogo, con la ricerca per nome o paese (`_nomeCerca`, come negli indisponibili); le scelte
+  stanno in cima e restano nel browser (`scanner_multileghe`). Accanto a ognuna se è misurata (`PICK_RESA.leghe`) o misurata a
+  parte (`PICK_RESA.fuori`);
+- *«Trova le partite»* (`multiTrova`): per ogni lega la stagione della data (`stagioneDi`: l'ultima del catalogo già cominciata,
+  dal 1° luglio per quelle a cavallo d'anno), il database delle tre stagioni (`_dbLega`: in memoria per la sessione in
+  `DB_LEGHE`, nel browser per 24 ore come quello di sempre, scaricato da `_scaricaStagioni`, la stessa funzione di «Carica il
+  database»), e il primo turno dalla data con `listaGiornata`. Le chiamate a `/date` per i giorni recenti sono comuni a tutte le
+  leghe;
+- *le partite*: per lega, con «tutte» e «nessuna»; poi «Analizza le N scelte» (`multiAnalizza`), in ordine di orario;
+- *la giornata*: `_avviaGiornata` è la stessa della giornata di una lega, con `multi` e in ogni partita `lId`, `season`, `lega`.
+  Prima di ogni giro `_contestoLega` mette paese, lega e stagione nei menu, il database della lega in
+  `globalLeagueMatchesCache` e le sue squadre nei menu (`mostraRoster`): il motore vede quello che vedrebbe caricando la lega
+  a mano. Nell'elenco ogni riga ha la lega;
+- *il prompt della giornata*: in testa le leghe, ogni blocco dice la sua lega nel titolo, e le note che dipendono dalla lega
+  si fanno per tutte: le rese misurate a parte una riga per lega fuori dai cinque campionati, i rischi per le leghe fuori,
+  l'arbitro se una lega lo ha. Con una lega sola il prompt è quello di prima, carattere per carattere.
+
+Quanto costa: circa 3 chiamate per lega (le tre stagioni, se non sono già nel browser) e una per giorno recente; poi ogni
+partita scelta come nella giornata di sempre, circa 120 chiamate la prima volta. Non è stata provata sulla PitchAPI vera: dalla
+sessione del `b98` la PitchAPI rispondeva 401 (la credenziale dell'ambiente è sull'header sbagliato).
+
+Il banco (`runMulti`) ha una seconda lega finta: la stessa coi nomi e gli id cambiati, sotto la Super Liga serba (fuori dai
+cinque campionati, senza quote automatiche). Sceglie Serie A e Super Liga, trova i due turni, tocca due partite per lega come
+al telefono, le analizza, e poi rifà ognuna caricando la sua lega col setup di sempre: le scritture del motore devono essere
+identiche. Controlla anche il prompt (le due leghe nominate, la riga della lega fuori, quattro blocchi, note una volta sola) e
+lo scorrimento a 390px nel setup e nell'analisi.
+
 **I limiti, noti.** Un recupero infrasettimanale giocato prima del turno taglia l'elenco alla prima
 squadra che torna in campo: si sceglie la data del turno. Alla prima giornata della stagione una
 neopromossa non ha partite di lega nel database e la sua partita resta non analizzata, come a mano.
@@ -2946,7 +2985,7 @@ Scanner il rating e i nomi agganciati siano quelli, e che il verdetto sia il mae
 batch e dello sweep il rating deve entrare dove deve e coincidere al quarto decimale. Controllo di potenza: su una copia con `REG`
 a 0.80 invece di 0.85 il banco fallisce nello Scanner e su 82 partite del CSV.
 
-Esito al `b97` (storico 30), a 390px con tutte le 30 card aperte, scheda per scheda e in tutte e quattro le sotto-schede di Squadre (anche nessuna tabella compatta né riquadro che esce dal suo spazio, il mega-prompt dello Scanner mai vuoto né rotto, il prompt della giornata con note e istruzioni una volta sola e un blocco per partita, «In breve» giusto su 3 partite su 3 e nei dieci casi delle quote, la matrice allineata, la card dei risultati esatti con le quote, le quote automatiche a posto, e la giornata: 5 partite su 5 del turno, le 3 analizzate a parte identiche riaperte coi bottoni, la scheda che resta, il caso dell'arbitro col rapporto rifatto da `arbitri.json`, gli indisponibili segnati, nel prompt e tolti, la loro ricerca, l'elenco della giornata con le quote, tutte le giocate in ogni partita e nei dieci casi delle quote, le statistiche vuote nel motore e nel CSV, il rating dalle quote passate nello Scanner e nel CSV, 0 px):
+Esito al `b98` (storico 30), a 390px con tutte le 30 card aperte, scheda per scheda e in tutte e quattro le sotto-schede di Squadre (anche nessuna tabella compatta né riquadro che esce dal suo spazio, il mega-prompt dello Scanner mai vuoto né rotto, il prompt della giornata con note e istruzioni una volta sola e un blocco per partita, «In breve» giusto su 3 partite su 3 e nei dieci casi delle quote, la matrice allineata, la card dei risultati esatti con le quote, le quote automatiche a posto, e la giornata: 5 partite su 5 del turno, le 3 analizzate a parte identiche riaperte coi bottoni, la scheda che resta, il caso dell'arbitro col rapporto rifatto da `arbitri.json`, gli indisponibili segnati, nel prompt e tolti, la loro ricerca, l'elenco della giornata con le quote, tutte le giocate in ogni partita e nei dieci casi delle quote, le statistiche vuote nel motore e nel CSV, il rating dalle quote passate nello Scanner e nel CSV, la giornata di più leghe con 4 partite su 4 identiche all'analisi singola della loro lega, 0 px):
 
 | modalita' | copia conforme | scritture del motore diverse | righe CSV diverse | scorrimento laterale |
 |---|---|---|---|---|
@@ -3084,7 +3123,9 @@ scritture diverse su 209 e 19-24 righe del CSV su 134. Cinque scritture sono gli
 il nome del verdetto, la nota del rating). Le altre sono il verdetto 1X2 corretto dal rating e quello che ne discende: confidence,
 doppie chance, quote eque, rischio sorpresa e tabellone. Al `b97` il controllo col `b96` non vede nessuna scrittura diversa su 209 e
 una riga del CSV, il certificato: la lega finta non ha partite concluse senza punteggio, e lì i due motori stampano lo stesso. Il
-caso è provato a parte, con `strumenti/punteggi-nulli.js` (vedi *Politica sui valori mancanti*).
+caso è provato a parte, con `strumenti/punteggi-nulli.js` (vedi *Politica sui valori mancanti*). Al `b98` lo stesso col `b97`: 0
+scritture diverse su 209, una riga del CSV, il certificato. La giornata di più leghe sta fuori dal motore; il banco la prova con
+la seconda lega finta (`runMulti`), e su una copia dove `_contestoLega` non cambia il database fallisce.
 
 **Il controllo del `b70`.** Da qui «In breve» controlla anche il rischio sorpresa: con le quote dell'1X2
 `#sorpresa-box` deve essere identico a quello rifatto nella pagina con `rischioSorpresa(…,
@@ -6058,6 +6099,29 @@ previsto e uscito per pareggi, scarti e Goal; le linee dell'handicap; le partite
 `python3 strumenti/quote-coerenza.py --prova` rifà il test; senza argomenti rifà l'esplorazione, con `--terzo` anche il `κ`
 e il `rho` della partita.
 
+**Esito: passa** (19 dicembre 2026). 30.563 partite di 18 leghe (le 18 dei file principali 2019/20–2022/23, Grecia, Serie B,
+LaLiga2 e Ligue 2 2023/24–2025/26), KR contro la matrice allineata di oggi, in per mille:
+
+| | risultato esatto | multigol | differenza reti | handicap alla linea | Goal | Over 1.5 | Over 3.5 |
+|---|---|---|---|---|---|---|---|
+| KR meno oggi | **−2.85** | −1.88 | −2.53 | −0.94 | −0.82 | +0.04 | +0.05 |
+| `z` per partita | **−4.96** | −5.57 | −5.50 | −4.11 | −2.51 | +0.79 | +1.13 |
+
+- Fra leghe `z = −2.49`, meglio in 12 leghe su 18: tutte le condizioni ci sono. Peggio in Bundesliga (+7.0‰), Premier
+  (+3.2), Championship (+3.2), League One (+2.2), First Division A (+1.4) e 2. Bundesliga (+1.1).
+- Per stagione, risultato esatto: −3.85 / −2.68 / −1.52 / −0.84‰ dal 2019/20 al 2022/23; −7.23 / −6.61 / −7.23‰ per le quattro
+  leghe del 2023/24–2025/26.
+- I pezzi: il `κ` da solo −2.68‰, il raking da solo −0.81‰; KR contro il `κ` da solo −0.17‰ (`z = −0.63`), contro il raking
+  da solo −2.04‰ (`z = −4.81`). Quasi tutto il guadagno è il `κ`; il raking porta la coerenza col verdetto.
+- Previsto con KR e uscito: pareggi 27.66 e 26.74%; scarto di 1 gol 37.60 e 39.31, di 2 20.93 e 20.18, di 3 o più 13.82 e
+  13.78; Goal 52.05 e 51.46%. Il pareggio con le quote, qui, sta 0.9 punti sopra quello uscito.
+- Le partite già aperte per il `κ` (6.347): risultato esatto −1.37‰ (`z = −1.04`).
+- Le rese dei gol nel tabellone con le quote, sulle 18 leghe 2019/20–2026/27 (48.195 partite), FORTE / GIOCABILE / MARGINALE:
+  oggi +20.1 / +11.3 / +6.4, con KR +20.0 ±2.7 (1.133 proposte) / +11.7 ±0.8 (13.131) / +6.2 ±0.6 (29.282).
+
+Nello Scanner non c'è ancora: il codice fatto il 19 dicembre (manopola `MATRICE_QUOTE`, `matriceQuote` e `rakingMatrice`,
+banco e invarianti in `formule.js`) è andato perso col container prima del commit. Va rifatto (vedi *Da fare*).
+
 ## Formazioni e assenze
 
 **Perché.** Il pick sbaglia il 47.2% delle partite: 25.6 punti sono pareggi, 21.6 vittorie
@@ -8945,3 +9009,4 @@ invece di dichiarare verificato quello che non lo è.
 | `b95` | il ristudio del batch del `b94`, chiesto dall'utente («controlla tutto quello che vuoi»): le misure registrate reggono su leghe e partite mai viste, e tre difetti sono corretti. Il Comparatore scriveva Goal, NoGoal, Over 2.5 e Under 2.5 della sezione MERCATI del CSV, e della sua tabella a schermo, dal motore invece che dal maestro (dal `b77`, 3-4 punti in media). Una risposta di `/stats` con ogni voce a zero tranne i gialli, come quelle della K League 2 dal 9 ottobre 2026, ora è come una risposta mancante (`statsVuote`), nel motore e nel reale del CSV: prima entrava come zeri veri (rifatta la K League 2 col `b95`: dal 16 ottobre, 20 partite, tiri in porta attesi da 7.99 a 8.52 e Over del maestro da 44.1 a 45.1%). `PICK_RESA.fuori` da 34 a 37 leghe. `numeri-schermo.py` prende lo storico della lega della partita (sul batch vero da 46.641 numeri diversi a 0), `controlla-csv.py` dice le partite senza statistiche. Il banco ha le statistiche vuote e confronta le righe dei gol col maestro; col `b94` 11-72 scritture diverse su 204, tutte dalle partite vuote, e senza quelle 0 |
 | `b96` | il rating dalle quote passate nello Scanner, scelto dall'utente («Si») dopo il test registrato del 10 novembre 2026 (sulle 6.296 partite di `batch/b94/livello` −4.26‰ di logloss 1X2 contro il maestro, `z = −4.54`, 7 leghe su 9). Senza le quote della partita, nelle 34 leghe di football-data, l'1X2 del verdetto è `−0.0147 + 0.3599·log(p1/p2) del maestro + 0.6533·rating`, col rating dalle quote di chiusura delle partite già giocate (i file di stagione dal worker, nessuna chiamata alla PitchAPI; nomi agganciati per data e punteggio), se le due squadre hanno almeno 6 partite con le quote; la matrice dei gol resta del maestro. Manopola `QUOTE_PASSATE` (`'no'` torna al `b95`). Rimisurate `PICK_RESA` (pick 53.3 → 53.7%, 27 rese per lega rifatte), `SORPRESA_TAB`, le rese dell'1X2 di `EDGE_BANDS` (prima proposta +16.1 → +17.6) e `QUOTE_RESA`. Il Comparatore chiama `/quote/` e il CSV ha le righe `Quote passate:`; `strumenti/quote-passate.py --rimisura` e `--schermo`. Le funzioni dello Scanner rifanno il rating di `rating_finestre` al quindicesimo decimale. Il banco ha i file di football-data finti e rifà il rating da capo; col `b95` 20 scritture diverse su 209 (5 sono id nuovi) e 19-24 righe del CSV su 134 |
 | `b97` | il controllo delle formule, chiesto dall'utente («controlla la rigorosità matematica», poi «sistema tutto il sistemabile»): ogni formula del motore riletta contro la sua definizione, coi conti in `strumenti/formule.js` (227 invarianti su 227). Nel motore una correzione sola: una partita conclusa senza punteggio non entra più nell'Elo né nello storico di squadra (contava 0-0; sulla lega finta 0.8 punti di 1X2, `strumenti/punteggi-nulli.js`). Corrette due spiegazioni: la scala dell'Elo è una conversione fra punteggio atteso e 1 contro 2 (1.36–1.40 per definizione), non sotto-dispersione; `rho` non può muovere l'Over 2.5. In *Da fare*, perché vogliono partite vere: il pareggio fermo col rating e la matrice che non segue il verdetto (`strumenti/coerenza.py` per l'esplorazione), `rho` distorto e rumoroso, il KNN che conta il vantaggio campo due volte. Nel metodo, lo `z` con l'errore fra leghe (`qb.zeta_leghe`). Col `b96` 0 scritture diverse su 209, una riga del CSV (il certificato) |
+| `b98` | la giornata di più leghe, chiesta dall'utente per le schedine con partite di campionati diversi: nel setup «Più leghe insieme» sceglie le leghe (ricordate nel browser), trova il primo turno di ognuna dalla data, si toccano le partite e si analizzano insieme; ogni partita col database della sua lega (`_contestoLega`), identica all'analisi singola, e un prompt della giornata solo, con la lega in ogni blocco e le note di tutte le leghe. Nel banco una seconda lega finta (`runMulti`), col controllo di potenza. Registrato anche l'esito del test della matrice con le quote (passa: −2.85‰ sul risultato esatto, `z = −4.96`), il cui codice è andato perso col container: da rifare. Col `b97` 0 scritture diverse su 209, una riga del CSV (il certificato) |

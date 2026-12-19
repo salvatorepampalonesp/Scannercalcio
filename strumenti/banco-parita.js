@@ -28,6 +28,10 @@ const OUT = process.env.OUT || os.tmpdir();
 const PITCH = 'https://pitchapi-proxy.salvatorepampalone-sp.workers.dev';
 const LEAGUE = 'l_0ALvwF';           // Serie A in leghe.json: serve all'interfaccia dello Scanner
 const COUNTRY = 'ITA';
+// la giornata di piu' leghe (b98): una seconda lega finta, la stessa coi nomi e gli id cambiati, sotto la Super Liga serba
+const LEGA2 = 'l_2xBPKk', PAESE2 = 'SRB';
+const specchio = m => ({ ...m, id: 'Z' + m.id, home_team: { id: 'Z' + m.home_team.id, name: m.home_team.name + ' Beograd' },
+                         away_team: { id: 'Z' + m.away_team.id, name: m.away_team.name + ' Beograd' } });
 const SEASONS = ['2023/2024', '2024/2025', '2025/2026'];
 const MODES = (process.env.MODES || ('singola,giorno,intervallo,batch,sweep,ab,sconfina' + (process.env.VECCHIO ? ',vecchio' : ''))).split(',');
 const CONTROLLI = { ab: ['ELO_SCALE', 'storico'], vecchio: ['motore caricato diverso'] };
@@ -264,12 +268,15 @@ function api(url) {
   if (mm) {
     const s = u.searchParams.get('season');
     if (mm[1] === LEAGUE && BY_SEASON[s]) return { data: { matches: BY_SEASON[s].map(pub) } };
+    if (mm[1] === LEGA2 && BY_SEASON[s]) return { data: { matches: BY_SEASON[s].map(pub).map(specchio) } };
     if (UEFA[mm[1]]) return { data: { matches: (UEFA[mm[1]][s] || []).map(m => ({ ...m })) } };
     return { data: { matches: [] } };
   }
   mm = p.match(/^\/date\/(\d{4}-\d{2}-\d{2})$/);
-  if (mm) return { data: { date: mm[1], matches: Object.values(MATCHES).filter(m => m.time_utc.slice(0, 10) === mm[1]).map(pub) } };
+  if (mm) { const g = Object.values(MATCHES).filter(m => m.time_utc.slice(0, 10) === mm[1]).map(pub);
+    return { data: { date: mm[1], matches: g.concat(g.map(specchio)) } }; }
   mm = p.match(/^\/matches\/([^/]+)\/(stats|lineups|advanced|events|players)$/);
+  if (mm && mm[1][0] === 'Z' && MATCHES[mm[1].slice(1)]) mm[1] = mm[1].slice(1);
   if (mm && MATCHES[mm[1]]) {
     const m = MATCHES[mm[1]];
     if (mm[2] === 'stats') return statsOf(m);
@@ -635,6 +642,51 @@ async function runGiornata(browser, base, turno, singole) {
   const log = page.__log.filter(l => !/CONSOLE/.test(l));
   await page.context().close();
   return { lista, diversi, giri, passi, righe, elenco, scroll, compatte, schedaTenuta, inBreve, log, pg, rotto: /NaN|undefined|Infinity/.test(html), prompt: pr.length, promptRotto: /NaN|undefined|Infinity|@@/.test(pr) };
+}
+
+// la giornata di piu' leghe (b98): Serie A finta e la sua copia serba, due partite per lega scelte nell'elenco. Ogni
+// partita riaperta coi bottoni deve stampare quello che stampa analizzata da sola, caricando la sua lega col setup di sempre
+async function runMulti(browser, base, turno) {
+  const page = await newPage(browser, base);
+  await page.goto(base + '/scanner.html');
+  if (await page.evaluate(() => typeof multiTrova !== 'function')) { await page.context().close(); return null; }
+  await page.waitForFunction(() => document.querySelectorAll('#multi-leghe input').length > 10);
+  const d0 = new Date(Date.parse(turno[0].time_utc) - 2 * 86400000).toISOString().slice(0, 10);
+  await page.evaluate(({ d0, L1, L2 }) => { document.getElementById('api-key').value = 'finta'; document.getElementById('multi-passo').open = true;
+    document.getElementById('multi-data').value = d0;
+    for (const l of [L1, L2]) { const cb = document.querySelector(`#multi-leghe input[data-lega="${l}"]`); cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); } },
+    { d0, L1: LEAGUE, L2: LEGA2 });
+  await page.evaluate(() => multiTrova());
+  const trovate = await page.evaluate(() => MULTI.trovate.map(g => ({ lId: g.lId, n: g.partite ? g.partite.length : 0, errore: g.errore || null })));
+  // un tocco per casella, come al telefono: ogni tocco ridisegna l'elenco
+  await page.evaluate(() => { for (const [gi, g] of MULTI.trovate.entries()) for (const k of [0, 1]) { if (!g.partite || !g.partite[k]) continue;
+    const cb = document.querySelector(`#multi-partite input[data-pk="${gi}:${k}"]`); cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); } });
+  const setup = await page.evaluate(() => ({ via: (document.getElementById('btn-multi-via') || {}).textContent || '', scroll: document.documentElement.scrollWidth - window.innerWidth }));
+  await page.evaluate(() => multiAnalizza());
+  const lista = await page.evaluate(() => ({ multi: GIORNATA.multi, x: GIORNATA.lista.map(x => ({ id: x.id, lId: x.lId, season: x.season, hId: x.hId, aId: x.aId, giorno: x.giorno, stato: x.stato, motivo: x.motivo || null })) }));
+  const multi = {}, singole = {}, diversi = [];
+  for (const [i, x] of lista.x.entries()) {
+    if (x.stato !== 'fatta') continue;
+    multi[x.id] = await page.evaluate(async ({ i, SNAP }) => { window.__REC_CUR = []; await giornataVai(i); const s = eval(SNAP); return { rec: s.rec, p: GIORNATA.lista[i].p }; }, { i, SNAP });
+  }
+  const pg = await page.evaluate(() => { const t = promptGiornata(), conta = s => t.split(s).length - 1;
+    return { n: t.length, serie: t.includes('Serie A ITA'), serba: t.includes('Super Liga SRB'), blocchi: conta('=== PARTITA '), fuori: /\n- Super Liga SRB /.test(t),
+             una: ['SEI UN ANALISTA', '\nISTRUZIONI\n'].every(s => conta(s) === 1), rotto: /NaN|undefined|Infinity|@@/.test(t) }; });
+  const html = await page.evaluate(() => document.getElementById('giornata-bar').innerHTML);
+  const { scroll } = await page.evaluate(MISURA);
+  for (const x of lista.x.filter(x => x.stato === 'fatta')) {
+    const paese = x.lId === LEGA2 ? PAESE2 : COUNTRY;
+    singole[x.id] = await page.evaluate(async ({ x, paese, SNAP }) => {
+      const s = (id, v) => { const el = document.getElementById(id); el.value = v; if (el.value !== v) throw new Error('select ' + id + ' ' + v); };
+      s('sel-country', paese); updateLeagues(); s('sel-league', x.lId); updateSeasons(); s('sel-season', x.season);
+      await caricaSquadreLega(); s('sel-home', x.hId); s('sel-away', x.aId); s('target-date', x.giorno);
+      window.__REC_CUR = []; await avviaScanner(); const r = eval(SNAP); return { rec: r.rec, p: window.__ESITO && window.__ESITO.p }; }, { x, paese, SNAP });
+    const d = diffRecs(singole[x.id].rec, multi[x.id].rec);
+    if (d.diff.length || !multi[x.id].rec.length) diversi.push({ id: x.id, esempi: d.diff.slice(0, 3) });
+  }
+  const log = page.__log.filter(l => !/CONSOLE/.test(l));
+  await page.context().close();
+  return { trovate, setup, lista, diversi, n: Object.keys(multi).length, pg, scroll, rotto: /NaN|undefined|Infinity/.test(html), chip: (html.match(/Super Liga/g) || []).length, log };
 }
 
 async function comparatorePage(browser, base, engineText) {
@@ -1033,6 +1085,17 @@ if (require.main === module) (async () => {
     + (GI.pg ? `; prompt della giornata ${GI.pg.n} caratteri, ${GI.pg.partite} blocchi (${GI.pg.conQuote} con le quote) col loro 1X2, note e istruzioni una volta sola` : '; prompt della giornata assente')
     + (giOk ? '' : ' · FALLITA: ' + JSON.stringify({ lista: GI.lista, diversi: GI.diversi, passi: GI.passi, righe: GI.righe, elenco: GI.elenco, rotto: GI.rotto, schedaTenuta: GI.schedaTenuta, inBreve: GI.inBreve, compatte: GI.compatte, pg: GI.pg, log: GI.log }).slice(0, 1200))));
   if (!giOk) fail++;
+  // controllo di potenza a mano: con _contestoLega che non cambia il database, le partite serbe non si analizzano
+  const MU = await runMulti(browser, base, cur);
+  const muOk = MU && MU.trovate.length === 2 && MU.trovate.every(g => g.n === cur.length) && MU.lista.multi && MU.lista.x.length === 4
+    && MU.lista.x.every(x => x.stato === 'fatta') && MU.n === 4 && !MU.diversi.length && MU.lista.x.filter(x => x.lId === LEGA2).length === 2
+    && MU.pg && MU.pg.serie && MU.pg.serba && MU.pg.fuori && MU.pg.blocchi === 4 && MU.pg.una && !MU.pg.rotto && !MU.rotto && MU.chip >= 2 && !MU.log.length
+    && /Analizza le 4 partite scelte/.test(MU.setup.via) && (!process.env.MOBILE || (MU.scroll <= 0 && MU.setup.scroll <= 0));
+  console.log('   piu\' leghe: ' + (!MU ? 'funzione assente' : `${MU.trovate.map(g => g.n + ' partite').join(' e ')} trovate nelle due leghe, ${MU.n} scelte e analizzate, `
+    + `${MU.n - MU.diversi.length} su ${MU.n} identiche all'analisi singola della loro lega; prompt ${MU.pg.n} caratteri, ${MU.pg.blocchi} blocchi, le due leghe nominate`
+    + (process.env.MOBILE ? `, scorrimento ${MU.setup.scroll}px nel setup e ${MU.scroll}px nell'analisi` : '')
+    + (muOk ? '' : ' · FALLITA: ' + JSON.stringify(MU).slice(0, 1500))));
+  if (!muOk) fail++;
 
   const results = {};
   await Promise.all(MODES.map(async mode => { results[mode] = await runComparatore(browser, base, mode, date); }));
